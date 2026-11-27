@@ -53,7 +53,7 @@ label{display:flex;gap:8px;align-items:center;font-size:.92rem;color:var(--mut)}
   <div><b id="rG">–</b><span>Global</span></div>
 </div>
 <p class="sub" id="detail" style="margin-top:10px"></p>
-<p class="sub" style="font-size:.75rem;opacity:.7">Version du 19 novembre 2026 · lissage vibrato + octaves (v2)</p>
+<p class="sub" style="font-size:.75rem;opacity:.7">Version du 19 novembre 2026 · notes en barres (v3)</p>
 <script>
 const $=s=>document.querySelector(s), DT=0.05, W=2;
 const NOTES=[["Do",0],["Ré",2],["Mi",4],["Fa",5],["Sol",7],["La",9],["Si",11]];
@@ -196,6 +196,25 @@ function clean(p){
   }
   return p.map((q,i)=>({t:q.t,m:o[i]}));
 }
+function toNotePts(p){
+  const out=[],n=p.length,med=(a,b)=>{const v=[];for(let k=a;k<b;k++)v.push(p[k].m);v.sort((x,y)=>x-y);return v[v.length>>1]};
+  let i=0;
+  while(i<n){
+    if(p[i].m==null){i++;continue}
+    let j=i;while(j<n&&p[j].m!=null)j++;
+    const segs=[];let s=i;
+    for(let k=i+1;k<=j;k++){
+      let cut=k===j;
+      if(!cut&&k+2<j){const md=med(s,k);cut=[0,1,2].every(d=>Math.abs(p[k+d].m-md)>0.8)}
+      if(cut){segs.push([s,k]);s=k}
+    }
+    for(let q=segs.length-1;q>0;q--){if(segs[q][1]-segs[q][0]<3){segs[q-1][1]=segs[q][1];segs.splice(q,1)}}
+    if(segs.length>1&&segs[0][1]-segs[0][0]<3){segs[1][0]=segs[0][0];segs.shift()}
+    for(const [a,b] of segs){const m=med(a,b);out.push({t:p[a].t-0.0125,m},{t:p[b-1].t+0.0125,m})}
+    out.push({t:0,m:null});i=j;
+  }
+  return out;
+}
 function grid(p,dur){
   const n=Math.ceil(dur/DT),a=new Array(n).fill(null);
   for(const q of p){const i=Math.round(q.t/DT);if(i<n)a[i]=q.m}
@@ -249,17 +268,17 @@ function draw(t){
   g.beginPath();g.rect(pl,0,w-pl,h);g.clip();
   if(live){g.strokeStyle=col("--mut");g.lineWidth=1;g.beginPath();g.moveTo(X(t),0);g.lineTo(X(t),h);g.stroke()}
   const line=(p,c,lw)=>{
-    g.strokeStyle=c;g.lineWidth=lw;g.lineCap="round";g.lineJoin="round";let on=false;g.beginPath();
+    g.strokeStyle=c;g.lineWidth=lw;g.lineCap="butt";g.lineJoin="round";let on=false;g.beginPath();
     for(const q of p){
       if(q.m==null){on=false;continue}
       if(!on){g.moveTo(X(q.t),Y(q.m));on=true}else g.lineTo(X(q.t),Y(q.m));
     }
     g.stroke();
   };
-  if(state==="ref")line(clean(pts.slice(-600)),col("--ref"),4);
+  if(state==="ref")line(toNotePts(clean(pts.slice(-600))),col("--ref"),6);
   else{
-    if(ref)line(ref.pts,col("--ref"),5);
-    line(state==="sing"?clean(pts.slice(-600)):me,col("--me"),2.5);
+    if(ref)line(ref.np||(ref.np=toNotePts(ref.pts)),col("--ref"),7);
+    line(state==="sing"?toNotePts(clean(pts.slice(-600))):(me.np||(me.np=toNotePts(me))),col("--me"),3.5);
   }
 }
 $("#bImp").onclick=()=>{if(state==="idle")$("#fV").click()};
