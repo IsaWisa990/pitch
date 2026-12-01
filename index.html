@@ -50,6 +50,7 @@ label{display:flex;gap:8px;align-items:center;font-size:.92rem;color:var(--mut)}
   <label>Affichage <select id="mode" style="font:inherit;padding:6px;background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:8px"><option value="curve">Courbe</option><option value="bars">Barres</option></select></label>
   <label>Fenêtre <select id="win" style="font:inherit;padding:6px;background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:8px"><option value="3">3 s</option><option value="5" selected>5 s</option><option value="8">8 s</option><option value="12">12 s</option></select></label>
 </div>
+<label><input type="checkbox" id="comp" checked> Compenser le décalage audio (latence du casque et du micro)</label>
 <label><input type="checkbox" id="free"> Ignorer la tonalité (je chante plus haut ou plus bas)</label>
 <div class="res" id="res" style="margin-top:12px">
   <div><b id="rP">–</b><span>Justesse (pitch)</span></div>
@@ -57,7 +58,7 @@ label{display:flex;gap:8px;align-items:center;font-size:.92rem;color:var(--mut)}
   <div><b id="rG">–</b><span>Global</span></div>
 </div>
 <p class="sub" id="detail" style="margin-top:10px"></p>
-<p class="sub" style="font-size:.75rem;opacity:.7">Version du 19 novembre 2026 · courbe ou barres (v6)</p>
+<p class="sub" style="font-size:.75rem;opacity:.7">Version du 19 novembre 2026 · courbe ou barres (v7)</p>
 <script>
 const $=s=>document.querySelector(s), DT=0.05, W=2;
 const NOTES=[["Do",0],["Ré",2],["Mi",4],["Fa",5],["Sol",7],["La",9],["Si",11]];
@@ -135,7 +136,7 @@ $("#bSing").onclick=async()=>{
 };
 function finish(){
   if(state!=="sing")return;
-  state="idle";cancelAnimationFrame(raf);srcs.forEach(s=>{try{s.stop()}catch(e){}});me=clean(pts);
+  state="idle";cancelAnimationFrame(raf);srcs.forEach(s=>{try{s.stop()}catch(e){}});me=clean(pts);lagMs=0;if($("#comp").checked){const L=estLag();lagMs=Math.round(L*1000);me=me.map(q=>({t:q.t-L,m:q.m,e:q.e}))}
   $("#bSing").textContent="2 · Chanter par-dessus";$("#bSing").className="";$("#bRef").disabled=false;
   draw(ref.dur);say("Terminé.");score();
 }
@@ -289,6 +290,22 @@ function toNotePtsOld(p){
   }
   return out;
 }
+let lagMs=0;
+function estLag(){
+  const R=grid(ref.pts,ref.dur),U=grid(me,ref.dur),n=R.length,sc={};
+  for(let L=-14;L<=14;L++){
+    let s=0;
+    for(let i=0;i<n;i++){
+      const u=U[i+L];
+      if(R[i]!=null&&u!=null&&u!==undefined)s+=1+(Math.abs(fold(u-R[i]))<1?1:0);
+    }
+    sc[L]=s;
+  }
+  let b=0;for(let L=-14;L<=14;L++)if(sc[L]>sc[b])b=L;
+  if(sc[b]<40||b===-14||b===14)return 0;
+  const y1=sc[b-1],y2=sc[b],y3=sc[b+1],d=y1-2*y2+y3;
+  return (b+(d?0.5*(y1-y3)/d:0))*DT;
+}
 function grid(p,dur){
   const n=Math.ceil(dur/DT),a=new Array(n).fill(null);
   for(const q of p){const i=Math.round(q.t/DT);if(i<n)a[i]=q.m}
@@ -320,7 +337,7 @@ function score(){
   $("#rG").textContent=Math.round((pitch+timing)/2)+" %";$("#res").style.display="grid";
   $("#detail").textContent="Une note est juste à ±50 centièmes de ton (un demi-demi-ton), avec une tolérance de ±"+Math.round(W*DT*1000)+" ms. "
     +"Écart moyen : "+(pc?Math.round(100*devSum/pc):0)+" centièmes. Le timing mesure si vous chantez quand la référence chante, et inversement."
-    +($("#free").checked?" Tonalité ignorée (décalage de "+off.toFixed(1)+" demi-tons).":"");
+    +($("#free").checked?" Tonalité ignorée (décalage de "+off.toFixed(1)+" demi-tons).":"")+($("#comp").checked?" Décalage audio compensé : "+(lagMs>0?"+":"")+lagMs+" ms (votre voix était "+(lagMs>0?"en retard":"en avance")+" sur la référence).":" Sans compensation du décalage audio.");
 }
 function draw(t){
   const cv=$("#cv"),dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
