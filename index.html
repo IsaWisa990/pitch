@@ -46,6 +46,10 @@ label{display:flex;gap:8px;align-items:center;font-size:.92rem;color:var(--mut)}
   <label style="flex:1 1 200px">Voix guide <input type="range" id="vV" min="0" max="100" value="100" style="flex:1"></label>
   <label style="flex:1 1 200px">Instruments <input type="range" id="vI" min="0" max="100" value="100" style="flex:1"></label>
 </div>
+<div class="row" style="gap:16px;align-items:center">
+  <label>Affichage <select id="mode" style="font:inherit;padding:6px;background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:8px"><option value="curve">Courbe</option><option value="bars">Barres</option></select></label>
+  <label>Fenêtre <select id="win" style="font:inherit;padding:6px;background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:8px"><option value="3">3 s</option><option value="5" selected>5 s</option><option value="8">8 s</option><option value="12">12 s</option></select></label>
+</div>
 <label><input type="checkbox" id="free"> Ignorer la tonalité (je chante plus haut ou plus bas)</label>
 <div class="res" id="res" style="margin-top:12px">
   <div><b id="rP">–</b><span>Justesse (pitch)</span></div>
@@ -53,7 +57,7 @@ label{display:flex;gap:8px;align-items:center;font-size:.92rem;color:var(--mut)}
   <div><b id="rG">–</b><span>Global</span></div>
 </div>
 <p class="sub" id="detail" style="margin-top:10px"></p>
-<p class="sub" style="font-size:.75rem;opacity:.7">Version du 19 novembre 2026 · notes en barres (v5)</p>
+<p class="sub" style="font-size:.75rem;opacity:.7">Version du 19 novembre 2026 · courbe ou barres (v6)</p>
 <script>
 const $=s=>document.querySelector(s), DT=0.05, W=2;
 const NOTES=[["Do",0],["Ré",2],["Mi",4],["Fa",5],["Sol",7],["La",9],["Si",11]];
@@ -327,7 +331,8 @@ function draw(t){
   const all=src.concat(me,state==="sing"?pts:[]).filter(p=>p.m!=null).map(p=>p.m);
   all.sort((a,b)=>a-b);let lo=all.length?all[Math.floor(all.length*0.02)]-3:55,hi=all.length?all[Math.ceil(all.length*0.98)-1]+3:75;
   if(hi-lo<14){const c=(hi+lo)/2;lo=c-7;hi=c+7}
-  const live=state!=="idle",x0=live?Math.max(0,t-3.6):0,dur=live?12:(ref?ref.dur:10),pl=34;
+  const live=state!=="idle",WIN=+$("#win").value||5,x0=live?Math.max(0,t-WIN*0.3):0,dur=live?WIN:(ref?ref.dur:10),pl=34;
+  const bars=$("#mode").value==="bars",V=a=>bars?toNotePts(a):a;
   const X=s=>pl+(w-pl-4)*(s-x0)/dur,Y=m=>h-8-(h-16)*(m-lo)/(hi-lo);
   g.font="11px system-ui";g.textBaseline="middle";
   for(let m=Math.ceil(lo);m<=hi;m++){
@@ -345,10 +350,10 @@ function draw(t){
     }
     g.stroke();
   };
-  if(state==="ref")line(toNotePts(clean(pts.slice(-600))),col("--ref"),6);
+  if(state==="ref")line(V(clean(pts.slice(-600))),col("--ref"),bars?6:3);
   else{
-    if(ref)line(ref.np||(ref.np=toNotePts(ref.pts)),col("--ref"),7);
-    line(state==="sing"?toNotePts(clean(pts.slice(-600))):(me.np||(me.np=toNotePts(me))),col("--me"),3.5);
+    if(ref)line(bars?(ref.np||(ref.np=toNotePts(ref.pts))):ref.pts,col("--ref"),bars?7:4);
+    line(state==="sing"?V(clean(pts.slice(-600))):(bars?(me.np||(me.np=toNotePts(me))):me),col("--me"),bars?3.5:2.5);
   }
 }
 $("#bImp").onclick=()=>{if(state==="idle")$("#fV").click()};
@@ -387,5 +392,5 @@ function setVol(){if(gV)gV.gain.value=$("#vV").value/100;if(gI)gI.gain.value=$("
 $("#vV").oninput=$("#vI").oninput=setVol;
 $("#free").onchange=()=>{if(me.length&&ref)score()};
 window.addEventListener("resize",()=>{if(state==="idle")draw(ref?ref.dur:0)});
-window.addEventListener("error",e=>say("Erreur : "+e.message));window.addEventListener("unhandledrejection",e=>say("Erreur : "+(e.reason&&e.reason.message||e.reason)));draw(0);
+window.addEventListener("error",e=>say("Erreur : "+e.message));window.addEventListener("unhandledrejection",e=>say("Erreur : "+(e.reason&&e.reason.message||e.reason)));$("#mode").onchange=$("#win").onchange=()=>{if(state==="idle")draw(ref?ref.dur:0)};draw(0);
 </script></body></html>
