@@ -53,25 +53,25 @@ label{display:flex;gap:8px;align-items:center;font-size:.92rem;color:var(--mut)}
   <div><b id="rG">–</b><span>Global</span></div>
 </div>
 <p class="sub" id="detail" style="margin-top:10px"></p>
-<p class="sub" style="font-size:.75rem;opacity:.7">Version du 19 novembre 2026 · notes en barres (v4)</p>
+<p class="sub" style="font-size:.75rem;opacity:.7">Version du 19 novembre 2026 · notes en barres (v5)</p>
 <script>
 const $=s=>document.querySelector(s), DT=0.05, W=2;
 const NOTES=[["Do",0],["Ré",2],["Mi",4],["Fa",5],["Sol",7],["La",9],["Si",11]];
 let ctx,stream,analyser,rec,chunks=[],ref=null,me=[],pts=[],state="idle",t0=0,last=0,gV=null,gI=null,srcs=[],raf=0;
 const buf=new Float32Array(4096);
 
-let lastC=[];
+let lastC=[],lastE=0;
 function yin(b,sr,thr=0.01){lastC=[];
   const N=b.length,H=N>>1;let r=0;
   for(let i=0;i<N;i++)r+=b[i]*b[i];
-  if(Math.sqrt(r/N)<thr)return null;
+  lastE=Math.sqrt(r/N);if(lastE<thr)return null;
   const lo=Math.floor(sr/1000),hi=Math.min(H-1,Math.floor(sr/70)),c=new Float32Array(hi+2);
   let run=0;c[0]=1;
   for(let t=1;t<=hi+1;t++){let s=0;for(let i=0;i<H;i++){const x=b[i]-b[i+t];s+=x*x}run+=s;c[t]=s*t/run}
   for(let t=lo+1;t<hi;t++){if(c[t]<0.35&&c[t]<c[t-1]&&c[t]<=c[t+1]){const a=c[t-1],m=c[t],e=c[t+1],d=a-2*m+e;lastC.push({f:sr/(t+(d?0.5*(a-e)/d:0)),c:m})}}
   lastC.sort((x,y)=>x.c-y.c);if(lastC.length>5)lastC.length=5;
   for(let t=lo;t<hi;t++){
-    if(c[t]<0.15){
+    if(c[t]<0.35){
       while(t+1<hi&&c[t+1]<c[t])t++;
       const a=c[t-1],m=c[t],e=c[t+1],d=a-2*m+e;
       return sr/(t+(d?0.5*(a-e)/d:0));
@@ -93,7 +93,7 @@ function tick(now){
   if(now-last>=25){
     last=now;analyser.getFloatTimeDomainData(buf);
     const f=yin(buf,ctx.sampleRate);
-    pts.push({t,m:f?69+12*Math.log2(f/440):null,cs:f?lastC.map(x=>({m:69+12*Math.log2(x.f/440),c:x.c})):null});
+    pts.push({t,e:lastE,m:f?69+12*Math.log2(f/440):null,cs:f?lastC.map(x=>({m:69+12*Math.log2(x.f/440),c:x.c})):null});
   }
   draw(t);raf=requestAnimationFrame(tick);
 }
@@ -136,7 +136,7 @@ function finish(){
   draw(ref.dur);say("Terminé.");score();
 }
 function track(p){
-  const n=p.length,out=p.map(q=>({t:q.t,m:q.m}));
+  const n=p.length,out=p.map(q=>({t:q.t,m:q.m,e:q.e}));
   let i=0;
   while(i<n){
     if(p[i].m==null){i++;continue}
@@ -221,9 +221,52 @@ function clean(p){p=track(p);
     }
     for(let i=0;i<n;i++)o[i]=a[i];
   }
-  return p.map((q,i)=>({t:q.t,m:o[i]}));
+  return p.map((q,i)=>({t:q.t,m:o[i],e:q.e}));
 }
 function toNotePts(p){
+  const out=[],n=p.length;
+  const E=p.map(q=>20*Math.log10((q.e||0)+1e-6)),es=k=>(E[k-1]+E[k]+E[k+1])/3;
+  const dip=k=>{
+    if(k<11||k+11>=n)return false;
+    const v=es(k);if(!(v<es(k-1)&&v<=es(k+1)))return false;
+    let a=-1e9,b=-1e9;
+    for(let u=k-10;u<k;u++)a=Math.max(a,es(u));
+    for(let u=k+1;u<=k+10;u++)b=Math.max(b,es(u));
+    return Math.min(a,b)-v>=5;
+  };
+  const med=(a,b)=>{const v=[];for(let k=a;k<b;k++)v.push(p[k].m);v.sort((x,y)=>x-y);return v[v.length>>1]};
+  let i=0;
+  while(i<n){
+    if(p[i].m==null){i++;continue}
+    let j=i;while(j<n&&p[j].m!=null)j++;
+    const segs=[];let s=i;
+    for(let k=i+1;k<=j;k++){
+      let cut=0;
+      if(k===j)cut=3;
+      else if(k-s>=3&&dip(k))cut=2;
+      else if(k+3<j&&k-s>=2){const md=med(Math.max(s,k-20),k);if([0,1,2,3].every(d=>Math.abs(p[k+d].m-md)>1.0))cut=1}
+      if(cut){segs.push({a:s,b:k,link:cut===1});s=k}
+    }
+    for(let ch=true;ch;){
+      ch=false;
+      for(let q=0;q<segs.length&&segs.length>1;q++){
+        const g=segs[q];if(g.b-g.a>=3)continue;
+        const mq=med(g.a,g.b);let tg=q>0?q-1:q+1;
+        if(q>0&&q<segs.length-1&&Math.abs(med(segs[q+1].a,segs[q+1].b)-mq)<Math.abs(med(segs[q-1].a,segs[q-1].b)-mq))tg=q+1;
+        const L=Math.min(q,tg),A=segs[L],B=segs[L+1];
+        segs[L]={a:A.a,b:B.b,link:B.link};segs.splice(L+1,1);ch=true;break;
+      }
+    }
+    segs.forEach((g,q)=>{
+      const m=med(g.a,g.b);
+      out.push({t:p[g.a].t-0.0125,m},{t:p[g.b-1].t+0.0125,m});
+      if(!(q<segs.length-1&&g.link))out.push({t:0,m:null});
+    });
+    i=j;
+  }
+  return out;
+}
+function toNotePtsOld(p){
   const out=[],n=p.length,med=(a,b)=>{const v=[];for(let k=a;k<b;k++)v.push(p[k].m);v.sort((x,y)=>x-y);return v[v.length>>1]};
   let i=0;
   while(i<n){
@@ -326,7 +369,7 @@ $("#fV").onchange=async e=>{
     for(let p=0;p+win<=n;p+=hop,fr++){
       b.set(mono.subarray(p,p+win));
       const f0=yin(b,sr,0.008);
-      out.push({t:(p+win/2)/sr,m:f0?69+12*Math.log2(f0/440):null,cs:f0?lastC.map(x=>({m:69+12*Math.log2(x.f/440),c:x.c})):null});
+      out.push({t:(p+win/2)/sr,e:lastE,m:f0?69+12*Math.log2(f0/440):null,cs:f0?lastC.map(x=>({m:69+12*Math.log2(x.f/440),c:x.c})):null});
       if(fr%200===199){say("Analyse de la piste… "+Math.round(100*p/n)+" %");await new Promise(r=>setTimeout(r))}
     }
     ref={pts:clean(out),dur:ab.duration,buf:ab};me=[];pts=[];
