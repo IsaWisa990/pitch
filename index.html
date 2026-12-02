@@ -58,7 +58,7 @@ label{display:flex;gap:8px;align-items:center;font-size:.92rem;color:var(--mut)}
   <div><b id="rG">–</b><span>Global</span></div>
 </div>
 <p class="sub" id="detail" style="margin-top:10px"></p>
-<p class="sub" style="font-size:.75rem;opacity:.7">Version du 19 novembre 2026 · courbe ou barres (v7)</p>
+<p class="sub" style="font-size:.75rem;opacity:.7">Version du 19 novembre 2026 · courbe ou barres (v8)</p>
 <script>
 const $=s=>document.querySelector(s), DT=0.05, W=2;
 const NOTES=[["Do",0],["Ré",2],["Mi",4],["Fa",5],["Sol",7],["La",9],["Si",11]];
@@ -97,8 +97,9 @@ function tick(now){
   const t=(performance.now()-t0)/1000;
   if(now-last>=25){
     last=now;analyser.getFloatTimeDomainData(buf);
-    const f=yin(buf,ctx.sampleRate);
+    const f=yin(buf,ctx.sampleRate,0.003);
     pts.push({t,e:lastE,m:f?69+12*Math.log2(f/440):null,cs:f?lastC.map(x=>({m:69+12*Math.log2(x.f/440),c:x.c})):null});
+    if(state==="sing"&&t>6&&now-lastLag>1500){lastLag=now;const L=$("#comp").checked?estLag(ref.pts,lite(pts),t):0;liveLag=liveLag?0.5*liveLag+0.5*L:L}
   }
   draw(t);raf=requestAnimationFrame(tick);
 }
@@ -130,13 +131,13 @@ $("#bSing").onclick=async()=>{
   setVol();let ended=0;const need=si?2:1,oe=()=>{if(++ended>=need)finish()};
   sv.onended=oe;if(si)si.onended=oe;
   try{const T=ctx.currentTime+0.05;sv.start(T);if(si)si.start(T)}catch(e){say("Lecture impossible.");return}
-  state="sing";t0=performance.now()+50;last=0;
+  state="sing";t0=performance.now()+50;last=0;lastLag=0;liveLag=0;
   $("#bSing").textContent="■ Terminer";$("#bSing").className="rec";$("#bRef").disabled=true;
   say("Chantez en même temps que la référence…");raf=requestAnimationFrame(tick);
 };
 function finish(){
   if(state!=="sing")return;
-  state="idle";cancelAnimationFrame(raf);srcs.forEach(s=>{try{s.stop()}catch(e){}});me=clean(pts);lagMs=0;if($("#comp").checked){const L=estLag();lagMs=Math.round(L*1000);me=me.map(q=>({t:q.t-L,m:q.m,e:q.e}))}
+  state="idle";cancelAnimationFrame(raf);srcs.forEach(s=>{try{s.stop()}catch(e){}});me=clean(pts);lagMs=0;if($("#comp").checked){const L=estLag(ref.pts,me,ref.dur);lagMs=Math.round(L*1000);me=me.map(q=>({t:q.t-L,m:q.m,e:q.e}))}
   $("#bSing").textContent="2 · Chanter par-dessus";$("#bSing").className="";$("#bRef").disabled=false;
   draw(ref.dur);say("Terminé.");score();
 }
@@ -290,9 +291,24 @@ function toNotePtsOld(p){
   }
   return out;
 }
-let lagMs=0;
-function estLag(){
-  const R=grid(ref.pts,ref.dur),U=grid(me,ref.dur),n=R.length,sc={};
+let lagMs=0,lastLag=0,liveLag=0;
+function lite(p){
+  const o=p.map(q=>({t:q.t,m:q.m,e:q.e}));let prev=null,pi=-9;
+  for(let i=0;i<o.length;i++){
+    const q=o[i];if(q.m==null)continue;
+    if(prev!=null&&i-pi<=6){const d=q.m-prev,k=Math.round(d/12);if(k&&Math.abs(d-12*k)<2.5)q.m-=12*k}
+    prev=q.m;pi=i;
+  }
+  for(let i=1;i<o.length-1;i++){
+    if(o[i].m!=null||o[i-1].m==null)continue;
+    let j=i;while(j<o.length&&o[j].m==null)j++;
+    if(j<o.length&&j-i<=4&&Math.abs(o[j].m-o[i-1].m)<2)for(let k=i;k<j;k++)o[k].m=o[i-1].m+(o[j].m-o[i-1].m)*(k-i+1)/(j-i+1);
+    i=j;
+  }
+  return o;
+}
+function estLag(R0,U0,dur){
+  const R=grid(R0,dur),U=grid(U0,dur),n=R.length,sc={};
   for(let L=-14;L<=14;L++){
     let s=0;
     for(let i=0;i<n;i++){
@@ -367,10 +383,10 @@ function draw(t){
     }
     g.stroke();
   };
-  if(state==="ref")line(V(clean(pts.slice(-600))),col("--ref"),bars?6:3);
+  if(state==="ref")line(V(lite(pts.slice(-400))),col("--ref"),bars?6:3);
   else{
     if(ref)line(bars?(ref.np||(ref.np=toNotePts(ref.pts))):ref.pts,col("--ref"),bars?7:4);
-    line(state==="sing"?V(clean(pts.slice(-600))):(bars?(me.np||(me.np=toNotePts(me))):me),col("--me"),bars?3.5:2.5);
+    line(state==="sing"?V(lite(pts.slice(-400))).map(q=>({t:q.t-liveLag,m:q.m})):(bars?(me.np||(me.np=toNotePts(me))):me),col("--me"),bars?3.5:2.5);
   }
 }
 $("#bImp").onclick=()=>{if(state==="idle")$("#fV").click()};
