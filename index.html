@@ -59,7 +59,7 @@ label{display:flex;gap:8px;align-items:center;font-size:.92rem;color:var(--mut)}
   <div><b id="rG">–</b><span>Global</span></div>
 </div>
 <p class="sub" id="detail" style="margin-top:10px"></p>
-<p class="sub" style="font-size:.75rem;opacity:.7">Version du 19 novembre 2026 · courbe ou barres (v9)</p>
+<p class="sub" style="font-size:.75rem;opacity:.7">Version du 19 novembre 2026 · courbe ou barres (v11)</p>
 <script>
 const $=s=>document.querySelector(s), DT=0.05, W=2;
 const NOTES=[["Do",0],["Ré",2],["Mi",4],["Fa",5],["Sol",7],["La",9],["Si",11]];
@@ -293,7 +293,7 @@ function toNotePtsOld(p){
   return out;
 }
 let lagMs=0,lastLag=0,liveLag=0,meLite=[];
-function lite(p){
+function lite(p){p=track(p);
   const o=p.map(q=>({t:q.t,m:q.m,e:q.e}));let prev=null,pi=-9;
   for(let i=0;i<o.length;i++){
     const q=o[i];if(q.m==null)continue;
@@ -367,15 +367,24 @@ function draw(t){
   if(hi-lo<14){const c=(hi+lo)/2;lo=c-7;hi=c+7}
   const live=state!=="idle",WIN=+$("#win").value||5,x0=live?Math.max(0,t-WIN*0.3):0,dur=live?WIN:(ref?ref.dur:10),pl=34;
   const bars=$("#mode").value==="bars",fine=$("#fid").value==="fine",V=a=>bars?toNotePts(a):a;
-  const X=s=>pl+(w-pl-4)*(s-x0)/dur,Y=m=>h-8-(h-16)*(m-lo)/(hi-lo);
+  const X=s=>pl+(w-pl-4)*(s-x0)/dur,Y=m=>h-24-(h-32)*(m-lo)/(hi-lo);
   g.font="11px system-ui";g.textBaseline="middle";
   for(let m=Math.ceil(lo);m<=hi;m++){
     const nn=NOTES.find(x=>x[1]===((m%12)+12)%12);if(!nn)continue;
     g.strokeStyle=col("--grid");g.beginPath();g.moveTo(pl,Y(m));g.lineTo(w,Y(m));g.stroke();
     g.fillStyle=col("--mut");g.fillText(nn[0],2,Y(m));
   }
+  const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
+  const st=[1,2,5,10,15,30,60,120].find(z=>dur/z<=8)||120;
+  g.textAlign="center";g.textBaseline="alphabetic";
+  for(let s=Math.ceil(x0/st)*st;s<=x0+dur;s+=st){
+    const x=X(s);if(x<pl+10||x>w-12)continue;
+    g.strokeStyle=col("--grid");g.lineWidth=1;g.beginPath();g.moveTo(x,8);g.lineTo(x,h-20);g.stroke();
+    g.fillStyle=col("--mut");g.fillText(fmt(s),x,h-6);
+  }
+  g.textAlign="left";g.textBaseline="middle";
   g.beginPath();g.rect(pl,0,w-pl,h);g.clip();
-  if(live){g.strokeStyle=col("--mut");g.lineWidth=1;g.beginPath();g.moveTo(X(t),0);g.lineTo(X(t),h);g.stroke()}
+  if(live){g.strokeStyle=col("--mut");g.lineWidth=1;g.beginPath();g.moveTo(X(t),0);g.lineTo(X(t),h);g.stroke();g.fillStyle=col("--fg");g.textBaseline="top";g.fillText(fmt(t),X(t)+4,2)}
   const line=(p,c,lw)=>{
     g.strokeStyle=c;g.lineWidth=lw;g.lineCap="butt";g.lineJoin="round";let on=false;g.beginPath();
     for(const q of p){
@@ -399,11 +408,11 @@ $("#fV").onchange=async e=>{
     say("Décodage du fichier…");
     ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
     const ab=await ctx.decodeAudioData(await f.arrayBuffer());
-    const k=Math.max(1,Math.round(ab.sampleRate/11025)),sr=ab.sampleRate/k,n=Math.floor(ab.length/k);
+    const k=Math.max(1,Math.round(ab.sampleRate/22050)),sr=ab.sampleRate/k,n=Math.floor(ab.length/k);
     const mono=new Float32Array(n),chs=[];
     for(let c=0;c<ab.numberOfChannels;c++)chs.push(ab.getChannelData(c));
     for(let i=0;i<n;i++){let s=0;for(const ch of chs)for(let j=0;j<k;j++)s+=ch[i*k+j];mono[i]=s/(k*chs.length)}
-    const out=[],hop=Math.round(sr*0.025),win=1024,b=new Float32Array(win);
+    const out=[],hop=Math.round(sr*0.025),win=2048,b=new Float32Array(win);
     let fr=0;
     for(let p=0;p+win<=n;p+=hop,fr++){
       b.set(mono.subarray(p,p+win));
