@@ -49,6 +49,7 @@ label{display:flex;gap:8px;align-items:center;font-size:.92rem;color:var(--mut)}
 <div class="row" style="gap:16px;align-items:center">
   <label>Affichage <select id="mode" style="font:inherit;padding:6px;background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:8px"><option value="curve">Courbe</option><option value="bars">Barres</option></select></label>
   <label>Fenêtre <select id="win" style="font:inherit;padding:6px;background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:8px"><option value="3">3 s</option><option value="5" selected>5 s</option><option value="8">8 s</option><option value="12">12 s</option></select></label>
+  <label>Détail <select id="fid" style="font:inherit;padding:6px;background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:8px"><option value="fine">Fidèle</option><option value="smooth">Lissé</option></select></label>
 </div>
 <label><input type="checkbox" id="comp" checked> Compenser le décalage audio (latence du casque et du micro)</label>
 <label><input type="checkbox" id="free"> Ignorer la tonalité (je chante plus haut ou plus bas)</label>
@@ -58,7 +59,7 @@ label{display:flex;gap:8px;align-items:center;font-size:.92rem;color:var(--mut)}
   <div><b id="rG">–</b><span>Global</span></div>
 </div>
 <p class="sub" id="detail" style="margin-top:10px"></p>
-<p class="sub" style="font-size:.75rem;opacity:.7">Version du 19 novembre 2026 · courbe ou barres (v8)</p>
+<p class="sub" style="font-size:.75rem;opacity:.7">Version du 19 novembre 2026 · courbe ou barres (v9)</p>
 <script>
 const $=s=>document.querySelector(s), DT=0.05, W=2;
 const NOTES=[["Do",0],["Ré",2],["Mi",4],["Fa",5],["Sol",7],["La",9],["Si",11]];
@@ -116,7 +117,7 @@ $("#bRef").onclick=async()=>{
 function stopRef(){
   const dur=(performance.now()-t0)/1000;state="idle";cancelAnimationFrame(raf);
   rec.onstop=async()=>{
-    ref={pts:clean(pts),dur};try{ref.buf=await ctx.decodeAudioData(await new Blob(chunks,{type:rec.mimeType}).arrayBuffer())}catch(e){say("Enregistrement non décodable.");return}
+    ref={pts:clean(pts),raw:pts.slice(),dur};try{ref.buf=await ctx.decodeAudioData(await new Blob(chunks,{type:rec.mimeType}).arrayBuffer())}catch(e){say("Enregistrement non décodable.");return}
     $("#bSing").disabled=false;$("#bPlay").disabled=false;say("Référence enregistrée. Étape 2 : chantez par-dessus.");draw(dur);
   };
   rec.stop();$("#bRef").textContent="Refaire la référence";$("#bRef").className="main";
@@ -137,7 +138,7 @@ $("#bSing").onclick=async()=>{
 };
 function finish(){
   if(state!=="sing")return;
-  state="idle";cancelAnimationFrame(raf);srcs.forEach(s=>{try{s.stop()}catch(e){}});me=clean(pts);lagMs=0;if($("#comp").checked){const L=estLag(ref.pts,me,ref.dur);lagMs=Math.round(L*1000);me=me.map(q=>({t:q.t-L,m:q.m,e:q.e}))}
+  state="idle";cancelAnimationFrame(raf);srcs.forEach(s=>{try{s.stop()}catch(e){}});me=clean(pts);lagMs=0;if($("#comp").checked){const L=estLag(ref.pts,me,ref.dur);lagMs=Math.round(L*1000);me=me.map(q=>({t:q.t-L,m:q.m,e:q.e}))}meLite=lite(pts).map(q=>({t:q.t-lagMs/1000,m:q.m,e:q.e}));
   $("#bSing").textContent="2 · Chanter par-dessus";$("#bSing").className="";$("#bRef").disabled=false;
   draw(ref.dur);say("Terminé.");score();
 }
@@ -291,7 +292,7 @@ function toNotePtsOld(p){
   }
   return out;
 }
-let lagMs=0,lastLag=0,liveLag=0;
+let lagMs=0,lastLag=0,liveLag=0,meLite=[];
 function lite(p){
   const o=p.map(q=>({t:q.t,m:q.m,e:q.e}));let prev=null,pi=-9;
   for(let i=0;i<o.length;i++){
@@ -365,7 +366,7 @@ function draw(t){
   all.sort((a,b)=>a-b);let lo=all.length?all[Math.floor(all.length*0.02)]-3:55,hi=all.length?all[Math.ceil(all.length*0.98)-1]+3:75;
   if(hi-lo<14){const c=(hi+lo)/2;lo=c-7;hi=c+7}
   const live=state!=="idle",WIN=+$("#win").value||5,x0=live?Math.max(0,t-WIN*0.3):0,dur=live?WIN:(ref?ref.dur:10),pl=34;
-  const bars=$("#mode").value==="bars",V=a=>bars?toNotePts(a):a;
+  const bars=$("#mode").value==="bars",fine=$("#fid").value==="fine",V=a=>bars?toNotePts(a):a;
   const X=s=>pl+(w-pl-4)*(s-x0)/dur,Y=m=>h-8-(h-16)*(m-lo)/(hi-lo);
   g.font="11px system-ui";g.textBaseline="middle";
   for(let m=Math.ceil(lo);m<=hi;m++){
@@ -385,8 +386,8 @@ function draw(t){
   };
   if(state==="ref")line(V(lite(pts.slice(-400))),col("--ref"),bars?6:3);
   else{
-    if(ref)line(bars?(ref.np||(ref.np=toNotePts(ref.pts))):ref.pts,col("--ref"),bars?7:4);
-    line(state==="sing"?V(lite(pts.slice(-400))).map(q=>({t:q.t-liveLag,m:q.m})):(bars?(me.np||(me.np=toNotePts(me))):me),col("--me"),bars?3.5:2.5);
+    if(ref)line(bars?(ref.np||(ref.np=toNotePts(ref.pts))):(fine&&ref.raw?(ref.lite||(ref.lite=lite(ref.raw))):ref.pts),col("--ref"),bars?7:4);
+    line(state==="sing"?V((fine?lite:clean)(pts.slice(fine?-400:-600))).map(q=>({t:q.t-liveLag,m:q.m})):(bars?(me.np||(me.np=toNotePts(me))):(fine&&me.length?meLite:me)),col("--me"),bars?3.5:2.5);
   }
 }
 $("#bImp").onclick=()=>{if(state==="idle")$("#fV").click()};
@@ -406,11 +407,11 @@ $("#fV").onchange=async e=>{
     let fr=0;
     for(let p=0;p+win<=n;p+=hop,fr++){
       b.set(mono.subarray(p,p+win));
-      const f0=yin(b,sr,0.008);
+      const f0=yin(b,sr,0.004);
       out.push({t:(p+win/2)/sr,e:lastE,m:f0?69+12*Math.log2(f0/440):null,cs:f0?lastC.map(x=>({m:69+12*Math.log2(x.f/440),c:x.c})):null});
       if(fr%200===199){say("Analyse de la piste… "+Math.round(100*p/n)+" %");await new Promise(r=>setTimeout(r))}
     }
-    ref={pts:clean(out),dur:ab.duration,buf:ab};me=[];pts=[];
+    ref={pts:clean(out),raw:out,dur:ab.duration,buf:ab};me=[];pts=[];
     $("#res").style.display="none";$("#detail").textContent="";
     $("#bSing").disabled=false;$("#bPlay").disabled=false;
     say("« "+f.name+" » importé. Étape 2 : chantez par-dessus.");draw(ref.dur);
@@ -425,5 +426,5 @@ function setVol(){if(gV)gV.gain.value=$("#vV").value/100;if(gI)gI.gain.value=$("
 $("#vV").oninput=$("#vI").oninput=setVol;
 $("#free").onchange=()=>{if(me.length&&ref)score()};
 window.addEventListener("resize",()=>{if(state==="idle")draw(ref?ref.dur:0)});
-window.addEventListener("error",e=>say("Erreur : "+e.message));window.addEventListener("unhandledrejection",e=>say("Erreur : "+(e.reason&&e.reason.message||e.reason)));$("#mode").onchange=$("#win").onchange=()=>{if(state==="idle")draw(ref?ref.dur:0)};draw(0);
+window.addEventListener("error",e=>say("Erreur : "+e.message));window.addEventListener("unhandledrejection",e=>say("Erreur : "+(e.reason&&e.reason.message||e.reason)));$("#mode").onchange=$("#win").onchange=$("#fid").onchange=()=>{if(state==="idle")draw(ref?ref.dur:0)};draw(0);
 </script></body></html>
